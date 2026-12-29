@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Report preview · {{ inv.display_target }} · GhostTrace{% endblock %}
+{% block topbar_title %}Report preview{% endblock %}
+
+{% block content %}
+<div class="gt-report-preview">
+  <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3">
+    <a href="{{ url_for('views.investigation_page', inv_id=inv.id) }}" class="btn btn-gt-ghost btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('arrow-left', 'gt-icon-14') }} Back to investigation</a>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="{{ url_for('api.report_json', inv_id=inv.id, inline=1) }}" target="_blank" rel="noopener" class="btn btn-gt-ghost btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('external', 'gt-icon-14') }} View JSON</a>
+      <a href="{{ url_for('api.report_json', inv_id=inv.id) }}" class="btn btn-gt-ghost btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('download', 'gt-icon-14') }} Download JSON</a>
+      <a href="{{ url_for('api.report_pdf', inv_id=inv.id) }}" class="btn btn-gt-primary btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('download', 'gt-icon-14') }} Download PDF</a>
+    </div>
+  </div>
+
+  <div class="gt-report-cover">
+    <div class="rc-label">GhostTrace · Intelligence report</div>
+    <h1>Digital Footprint Intelligence Report</h1>
+    <div class="rc-target">{{ report.investigation.type_label }}: {{ report.investigation.target }}</div>
+    <div class="rc-meta">
+      Investigation <span class="mono">{{ report.investigation.id }}</span> · Generated {{ report.report.generated_at|dt }} ·
+      Classification: <strong>{{ 'SAMPLE DATA (synthetic)' if report.report.is_sample else 'Live collection from public sources' }}</strong>
+    </div>
+  </div>
+
+  {% if report.report.is_sample %}
+  <div class="gt-alert sample mb-3">
+    {{ icon('alert') }}
+    <div><strong>SAMPLE DATA — NOT LIVE INTELLIGENCE.</strong> {{ report.report.sample_notice }}</div>
+  </div>
+  {% endif %}
+
+  <div class="gt-report-block" style="margin-top: 0;">
+    <h2><span class="num">1</span> Investigation summary</h2>
+    <div class="gt-card gt-card-pad">
+      <p class="mb-3" style="color:#d7e4f5;">{{ report.summary.text }}</p>
+      <div class="gt-table-wrap">
+        <table class="gt-table" style="min-width: 520px;">
+          <tbody>
+            <tr><td class="gt-muted" style="width:22%;">Investigation ID</td><td class="mono">{{ report.investigation.id }}</td><td class="gt-muted" style="width:18%;">Status</td><td>{{ report.investigation.status|capitalize }}</td></tr>
+            <tr><td class="gt-muted">Type</td><td>{{ report.investigation.type_label }}</td><td class="gt-muted">Target</td><td style="word-break:break-word;">{{ report.investigation.target }}</td></tr>
+            <tr><td class="gt-muted">Created</td><td>{{ report.investigation.created_at|dt }}</td><td class="gt-muted">Completed</td><td>{{ report.investigation.completed_at|dt }}</td></tr>
+            <tr><td class="gt-muted">Duration</td><td>{{ report.investigation.duration_ms|duration }}</td><td class="gt-muted">Data classification</td><td>{{ 'SAMPLE (synthetic)' if report.report.is_sample else 'Live' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  {% set ev = report.assessment.evidence_confidence %}
+  {% set co = report.assessment.information_completeness %}
+  {% set ex = report.assessment.exposure %}
+  <div class="gt-report-block">
+    <h2><span class="num">2</span> Assessment</h2>
+    <div class="gt-metric-grid">
+      <div class="gt-card gt-metric">
+        <div class="top"><span class="name">Evidence confidence</span><span class="gt-badge tone-{{ 'success' if ev.score >= 80 else 'amber' if ev.score >= 55 else 'slate' }}">{{ ev.label }}</span></div>
+        <div class="score">{{ ev.score }}<small>/ 100</small></div>
+        <div class="desc">{{ ev.explanation }}</div>
+      </div>
+      <div class="gt-card gt-metric">
+        <div class="top"><span class="name">Information completeness</span><span class="gt-badge tone-{{ 'success' if co.score >= 80 else 'amber' if co.score >= 50 else 'red' }}">{{ co.label }}</span></div>
+        <div class="score">{{ co.score }}<small>%</small></div>
+        <div class="desc">{{ co.explanation }}</div>
+      </div>
+      <div class="gt-card gt-metric">
+        <div class="top"><span class="name">Exposure indicators</span><span class="gt-badge tone-cyan">{{ ex.total }} observed</span></div>
+        <div class="score">{{ ex.total }}</div>
+        <div class="desc">{{ ex.counts.high }} high · {{ ex.counts.medium }} medium · {{ ex.counts.low }} low · {{ ex.counts.info }} informational. Not a risk percentage; no aggregate risk score is produced.</div>
+      </div>
+      <div class="gt-card gt-metric">
+        <div class="top"><span class="name">Footprint &amp; graph</span><span class="gt-badge tone-slate">informational</span></div>
+        <div class="score">{{ report.summary.footprint.entities }}<small>entities</small></div>
+        <div class="desc">{{ report.summary.footprint.relationships }} relationships · {{ report.summary.footprint.findings }} findings. Footprint size reflects public presence only and is never treated as maliciousness.</div>
+      </div>
+    </div>
+    <p class="gt-small gt-muted mt-2 mb-0">{{ report.assessment.methodology }}</p>
+  </div>
+
+  <div class="gt-report-block">
+    <h2><span class="num">3</span> Potential exposure indicators</h2>
+    {% if report.exposure_indicators %}
+      <p class="gt-small gt-muted">{{ ex.summary }}</p>
+      {% for ind in report.exposure_indicators %}
+      <div class="gt-exposure-item sev-{{ ind.severity }}">
+        <h4><span class="gt-badge tone-{{ 'red' if ind.severity == 'high' else 'amber' if ind.severity == 'medium' else 'cyan' if ind.severity == 'low' else 'slate' }}">{{ ind.severity_label }}</span> {{ ind.title }}</h4>
+        <p>{{ ind.description }}</p>
+        {% if ind.evidence_source %}<div class="gt-tiny gt-dim mt-1">Evidence source: {{ ind.evidence_source }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="gt-card gt-card-pad gt-small gt-muted">{{ ex.summary }}</div>
+    {% endif %}
+  </div>
+
+  <div class="gt-report-block">
+    <h2><span class="num">4</span> Findings</h2>
+    <p class="gt-small gt-muted">Confirmed findings are directly supported by the evidence shown. “Unavailable / not found” means the source was checked and the item was absent. Inconclusive, unconfigured or failed items are information gaps and must not be read as negative findings.</p>
+    {% for section in report.sections %}
+      <h3>{{ section.title }}</h3>
+      {% for group in section.groups %}
+        {% if group.findings %}
+        <div class="gt-group-head mt-3"><span class="gt-group-title">{{ group.title }} ({{ group.findings|length }})</span></div>
+        {% for f in group.findings %}
+        <article class="gt-finding tone-{{ status_tone(f.status) }}">
+          <div class="gt-finding-head">
+            <h4 class="gt-finding-title">{{ f.title }}</h4>
+            <div class="gt-finding-badges">
+              <span class="gt-badge tone-{{ status_tone(f.status) }}"><span class="dot"></span>{{ f.status_label }}</span>
+              {% if f.confidence is not none %}<span class="gt-badge tone-slate">Confidence {{ f.confidence_label }} · {{ f.confidence }}/100</span>{% endif %}
+            </div>
+          </div>
+          <p class="gt-finding-explain">{{ f.explanation }}</p>
+          {% if f.evidence %}<pre class="gt-finding-evidence">{{ f.evidence }}</pre>{% endif %}
+          <div class="gt-finding-foot">
+            <span>{{ icon('eye') }} {{ f.source }}</span>
+            {% if f.source_url %}<span>{{ icon('external') }} <a href="{{ f.source_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ f.source_url|short(60) }}</a></span>{% endif %}
+            <span>{{ icon('clock') }} {{ f.collected_at|dt }}</span>
+          </div>
+        </article>
+        {% endfor %}
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+
+  <div class="gt-report-block">
+    <h2><span class="num">5</span> Relationships (intelligence graph)</h2>
+    {% if report.relationships %}
+    <div class="gt-table-wrap">
+      <table class="gt-table" style="min-width: 760px;">
+        <thead><tr><th>Source</th><th>Relationship</th><th>Target</th><th>Conf.</th><th>Basis &amp; explanation</th></tr></thead>
+        <tbody>
+          {% for rel in report.relationships %}
+          {% set src = report.entities|selectattr('id', 'equalto', rel.source_id)|first %}
+          {% set dst = report.entities|selectattr('id', 'equalto', rel.target_id)|first %}
+          <tr>
+            <td>{{ src.label if src else '?' }} <span class="gt-dim">[{{ src.type if src else '' }}]</span></td>
+            <td><strong>{{ rel.label }}</strong></td>
+            <td>{{ dst.label if dst else '?' }} <span class="gt-dim">[{{ dst.type if dst else '' }}]</span></td>
+            <td>{{ rel.confidence if rel.confidence is not none else '—' }}</td>
+            <td class="gt-small gt-muted"><strong style="color:#dbe7f6;">{{ 'Inferred' if rel.inferred else 'Direct' }}.</strong> {{ rel.explanation }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="gt-card gt-card-pad gt-small gt-muted">No relationships were derived for this investigation.</div>
+    {% endif %}
+  </div>
+
+  <div class="gt-report-block">
+    <h2><span class="num">6</span> Sources &amp; timestamps</h2>
+    <div class="gt-table-wrap">
+      <table class="gt-table" style="min-width: 560px;">
+        <thead><tr><th>Source</th><th>Findings</th><th>Latest collection (UTC)</th><th>Reference</th></tr></thead>
+        <tbody>
+          {% for s in report.sources %}
+          <tr>
+            <td>{{ s.name }}</td>
+            <td>{{ s.finding_count }}</td>
+            <td class="gt-muted">{{ s.last_collected_at|dt }}</td>
+            <td>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url|short(54) }}</a>{% else %}<span class="gt-dim">—</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if report.correlation_notes %}
+  <div class="gt-report-block">
+    <h2><span class="num">7</span> Correlation notes</h2>
+    <div class="gt-card gt-card-pad"><ul class="gt-note-list">{% for note in report.correlation_notes %}<li>{{ note }}</li>{% endfor %}</ul></div>
+  </div>
+  {% endif %}
+
+  <div class="gt-report-block">
+    <h2><span class="num">{{ 8 if report.correlation_notes else 7 }}</span> Investigation limitations</h2>
+    <div class="gt-card gt-card-pad"><ul class="gt-note-list">{% for item in report.limitations %}<li>{{ item }}</li>{% endfor %}</ul></div>
+  </div>
+
+  <div class="gt-alert mt-4">
+    {{ icon('shield') }}
+    <div><strong>Disclaimer.</strong> {{ report.report.disclaimer }}</div>
+  </div>
+</div>
+{% endblock %}

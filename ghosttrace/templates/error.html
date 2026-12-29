@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ code }} · {{ title }} · GhostTrace{% endblock %}
+{% block topbar_title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="gt-card gt-card-pad" style="max-width: 620px; margin: 40px auto; text-align: center;">
+  <div class="gt-eyebrow" style="justify-content:center;">Error {{ code }}</div>
+  <h1 class="gt-h1">{{ title }}</h1>
+  <p class="gt-lead" style="margin: 0 auto 20px;">{{ message }}</p>
+  <div class="d-flex gap-2 justify-content-center flex-wrap">
+    <a href="{{ url_for('views.dashboard') }}" class="btn btn-gt-primary">Back to overview</a>
+    <a href="{{ url_for('views.investigate') }}" class="btn btn-gt-ghost">New investigation</a>
+  </div>
+</div>
+{% endblock %}

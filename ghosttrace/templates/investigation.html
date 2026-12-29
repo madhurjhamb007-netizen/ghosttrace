@@ -1,0 +1,419 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ inv.display_target }} · GhostTrace{% endblock %}
+{% block topbar_title %}Investigation workspace{% endblock %}
+
+{% set section_icons = {'profiles': 'user', 'email': 'at', 'dns': 'server', 'registration': 'file', 'web': 'globe', 'tls': 'lock', 'breach': 'alert'} %}
+
+{% macro finding_card(f) %}
+<article class="gt-finding tone-{{ status_tone(f.status) }}">
+  <div class="gt-finding-head">
+    <h4 class="gt-finding-title">{{ f.title }}</h4>
+    <div class="gt-finding-badges">
+      <span class="gt-badge tone-{{ status_tone(f.status) }}"><span class="dot"></span>{{ f.status|status_label }}</span>
+      {% if f.confidence is not none %}
+      <span class="gt-badge tone-slate" title="Evidence confidence: weighted per-finding confidence">{{ f.confidence_label }} · {{ f.confidence }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <p class="gt-finding-explain">{{ f.explanation }}</p>
+  {% if f.evidence %}
+  <pre class="gt-finding-evidence">{{ f.evidence }}</pre>
+  {% endif %}
+  <div class="gt-finding-foot">
+    <span>{{ icon('eye') }} Source: {{ f.source }}</span>
+    {% if f.source_url %}<span>{{ icon('external') }} <a href="{{ f.source_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ f.source_url|short(64) }}</a></span>{% endif %}
+    <span>{{ icon('clock') }} Collected {{ f.collected_at|dt }}</span>
+    {% if f.elapsed_ms is not none %}<span>{{ f.elapsed_ms }} ms</span>{% endif %}
+    <details class="ms-auto">
+      <summary class="gt-tiny gt-dim" style="cursor:pointer;">Raw evidence</summary>
+      <pre class="gt-finding-evidence mt-2" style="max-height:260px;">{{ f.raw|tojson_pretty }}</pre>
+    </details>
+  </div>
+</article>
+{% endmacro %}
+
+{% block content %}
+<div class="gt-inv-head">
+  <div>
+    <div class="gt-eyebrow">{{ inv.type|type_label }} investigation</div>
+    <h1 class="gt-inv-target">{{ inv.display_target }}</h1>
+    <div class="gt-inv-meta">
+      {% if inv.status == 'completed' %}
+        <span class="gt-badge tone-success"><span class="dot"></span>Completed</span>
+      {% elif inv.status == 'failed' %}
+        <span class="gt-badge tone-red"><span class="dot"></span>Failed</span>
+      {% elif inv.status == 'running' %}
+        <span class="gt-badge tone-cyan"><span class="dot"></span>Running</span>
+      {% else %}
+        <span class="gt-badge tone-slate"><span class="dot"></span>Queued</span>
+      {% endif %}
+      {% if inv.is_sample %}<span class="gt-badge sample" title="Synthetic demonstration data — not live intelligence">Sample data · not live</span>{% endif %}
+      <span title="{{ inv.created_at }}">Created {{ inv.created_at|dt }}</span>
+      {% if inv.completed_at %}<span>· Completed {{ inv.completed_at|dt }}</span>{% endif %}
+      {% if inv.duration_ms is not none %}<span>· {{ inv.duration_ms|duration }}</span>{% endif %}
+      <span class="mono gt-dim">· {{ inv.id }}</span>
+    </div>
+  </div>
+  <div class="gt-inv-actions">
+    {% if inv.status == 'completed' %}
+      <a href="{{ url_for('views.graph_page', investigation=inv.id) }}" class="btn btn-gt-ghost btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('graph', 'gt-icon-14') }} Graph</a>
+      <a href="{{ url_for('views.report_preview', inv_id=inv.id) }}" class="btn btn-gt-ghost btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('report', 'gt-icon-14') }} Preview</a>
+      <a href="{{ url_for('api.report_json', inv_id=inv.id) }}" class="btn btn-gt-ghost btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('download', 'gt-icon-14') }} JSON</a>
+      <a href="{{ url_for('api.report_pdf', inv_id=inv.id) }}" class="btn btn-gt-primary btn-gt-sm d-inline-flex align-items-center gap-1">{{ icon('download', 'gt-icon-14') }} PDF report</a>
+      <button type="button" class="btn btn-gt-violet btn-gt-sm js-rerun" data-id="{{ inv.id }}">{{ icon('refresh', 'gt-icon-14') }} Re-run</button>
+    {% elif inv.status == 'failed' %}
+      <button type="button" class="btn btn-gt-primary btn-gt-sm js-rerun" data-id="{{ inv.id }}">{{ icon('refresh', 'gt-icon-14') }} Re-run</button>
+    {% endif %}
+    <a href="{{ url_for('views.history') }}" class="btn btn-gt-ghost btn-gt-sm">History</a>
+  </div>
+</div>
+
+{% if inv.is_sample %}
+<div class="gt-alert sample mb-3">
+  {{ icon('alert') }}
+  <div>
+    <strong>SAMPLE DATA — NOT LIVE INTELLIGENCE.</strong>
+    This investigation was generated from GhostTrace's synthetic demonstration dataset using fictional identifiers and reserved <code>.example</code> names.
+    It does not describe any real account, person, domain or breach, and is excluded from dashboard statistics.
+    Source strings and exports carry the same label.
+  </div>
+</div>
+{% endif %}
+
+{% if inv.status == 'failed' %}
+<div class="gt-alert danger mb-3">
+  {{ icon('alert') }}
+  <div>
+    <strong>This investigation did not complete.</strong>
+    {{ inv.error or 'An unexpected error occurred during collection.' }}
+    Findings collected before the failure, if any, are shown below. Re-running starts a new investigation with the same target.
+  </div>
+</div>
+{% endif %}
+
+{% if inv.status in ['queued', 'running'] %}
+<div class="gt-card gt-progress-card" id="progress-panel">
+  <div class="gt-progress-top">
+    <div class="d-flex align-items-center gap-2">
+      <span class="gt-pulse"></span>
+      <strong id="progress-stage">{{ inv.progress.stage or 'Waiting for collectors to start…' }}</strong>
+    </div>
+    <div class="mono gt-small gt-muted"><span id="progress-percent">{{ inv.progress.percent }}</span>% · <span id="progress-counts">{{ inv.progress.done }}/{{ inv.progress.total }}</span> collectors</div>
+  </div>
+  <div class="gt-progress-track"><div class="gt-progress-fill" id="progress-fill" style="width: {{ inv.progress.percent }}%;"></div></div>
+  <div class="d-flex gap-3 flex-wrap mt-3 gt-small gt-muted">
+    <span>Results appear below as each collector finishes. <span id="live-count">{{ bundle.findings|length }}</span> finding(s) recorded so far.</span>
+    <span class="gt-dim">Keep this tab open — the workspace refreshes automatically when collection completes.</span>
+  </div>
+</div>
+
+<div id="live-findings">
+  {% if bundle.findings %}
+    <div class="gt-section-title">{{ icon('layers') }} Findings so far</div>
+    {% for f in bundle.findings %}
+      {{ finding_card(f) }}
+    {% endfor %}
+  {% else %}
+    <div class="gt-card gt-card-pad">
+      <div class="gt-loading-skeleton"></div>
+      <div class="gt-loading-skeleton" style="width: 82%;"></div>
+      <div class="gt-loading-skeleton" style="width: 64%;"></div>
+    </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if inv.status == 'completed' and bundle.assessment %}
+  {# ------------------------------------------------------------ assessment #}
+  {% set a = bundle.assessment %}
+  {% set ev = a.evidence_confidence %}
+  {% set co = a.information_completeness %}
+  {% set ex = a.exposure %}
+  {% set counts = a.status_counts %}
+  {% set total_f = bundle.findings|length %}
+  <div class="gt-metric-grid">
+    <div class="gt-card gt-metric">
+      <div class="top"><span class="name">Evidence confidence</span><span class="gt-badge tone-{{ 'success' if ev.score >= 80 else 'amber' if ev.score >= 55 else 'slate' }}">{{ ev.label }}</span></div>
+      <div class="score">{{ ev.score }}<small>/ 100</small></div>
+      <div class="gt-meter {{ 'green' if ev.score >= 80 else 'amber' if ev.score >= 55 else 'red' }}"><i style="width: {{ ev.score }}%;"></i></div>
+      <div class="desc">{{ ev.findings_counted }} scored finding(s). Strength of the evidence behind what was observed — not completeness and not risk.</div>
+    </div>
+    <div class="gt-card gt-metric">
+      <div class="top"><span class="name">Information completeness</span><span class="gt-badge tone-{{ 'success' if co.score >= 80 else 'amber' if co.score >= 50 else 'red' }}">{{ co.label }}</span></div>
+      <div class="score">{{ co.score }}<small>%</small></div>
+      <div class="gt-meter {{ 'green' if co.score >= 80 else 'amber' if co.score >= 50 else 'red' }}"><i style="width: {{ co.score }}%;"></i></div>
+      <div class="desc">{{ co.collectors_completed }} of {{ co.collectors_total }} planned collector(s) returned a usable observation. Blocked or failed collectors are information gaps, not negative findings.</div>
+    </div>
+    <div class="gt-card gt-metric">
+      <div class="top"><span class="name">Exposure indicators</span><span class="gt-badge tone-{{ 'red' if ex.counts.high else 'amber' if ex.counts.medium else 'cyan' if ex.total else 'slate' }}">{{ ex.total }} observed</span></div>
+      <div class="score">{{ ex.total }}</div>
+      <div class="gt-meter {{ 'red' if ex.counts.high else 'amber' if ex.counts.medium else '' }}"><i style="width: {{ [ex.total * 20, 100]|min }}%;"></i></div>
+      <div class="desc">{{ ex.counts.high }} high · {{ ex.counts.medium }} medium · {{ ex.counts.low }} low · {{ ex.counts.info }} informational. Discrete observations — no risk percentage.</div>
+    </div>
+    <div class="gt-card gt-metric">
+      <div class="top"><span class="name">Findings recorded</span><span class="gt-badge tone-cyan">{{ total_f }} total</span></div>
+      <div class="score">{{ total_f }}</div>
+      <div class="gt-statbar mt-2 mb-2" role="img" aria-label="Finding status distribution">
+        {% for key in ['confirmed', 'unavailable', 'inconclusive', 'error', 'not_configured', 'informational'] %}
+          {% set c = counts.get(key, 0) %}
+          {% if c %}<i class="s-{{ key }}" style="width: {{ (c / total_f * 100) if total_f else 0 }}%;" title="{{ c }} {{ key|status_label }}"></i>{% endif %}
+        {% endfor %}
+      </div>
+      <div class="desc">{{ counts.get('confirmed', 0) }} confirmed · {{ counts.get('unavailable', 0) }} unavailable · {{ counts.get('inconclusive', 0) }} inconclusive · {{ counts.get('error', 0) }} failed · {{ counts.get('not_configured', 0) }} not configured</div>
+    </div>
+  </div>
+
+  {# ------------------------------------------------------------ exposure indicator list #}
+  <div class="gt-section-head">
+    <div>
+      <h2 class="gt-h2">Potential exposure indicators</h2>
+      <div class="gt-small gt-muted">{{ ex.summary }}</div>
+    </div>
+  </div>
+  {% if ex.indicators %}
+    {% for ind in ex.indicators %}
+    <div class="gt-exposure-item sev-{{ ind.severity }}">
+      <h4><span class="gt-badge tone-{{ status_tone(ind.severity) if ind.severity != 'info' else 'slate' }}">{{ ind.severity_label }}</span> {{ ind.title }}</h4>
+      <p>{{ ind.description }}</p>
+      {% if ind.evidence_source %}<div class="gt-tiny gt-dim mt-1">Evidence source: {{ ind.evidence_source }} · {{ ind.evidence_finding_ids|length }} supporting finding(s)</div>{% endif %}
+    </div>
+    {% endfor %}
+  {% else %}
+    <div class="gt-card gt-card-pad gt-small gt-muted d-flex align-items-center gap-2">
+      {{ icon('shield') }} No potential exposure indicators were observed in the collected public data. This does not guarantee safety or completeness — review the limitations below.
+    </div>
+  {% endif %}
+
+  {# ------------------------------------------------------------ findings by section #}
+  <div class="gt-section-head">
+    <div>
+      <h2 class="gt-h2">Findings</h2>
+      <div class="gt-small gt-muted">Grouped by area, then by evidentiary status. Confirmed, not-found and inconclusive items are kept strictly separate.</div>
+    </div>
+  </div>
+
+  {% for sec_key, sec_title in bundle.section_titles.items() %}
+    {% set sec_findings = bundle.findings|selectattr('section', 'equalto', sec_key)|list %}
+    {% if sec_findings %}
+    <div class="gt-section-block">
+      <h3 class="gt-section-title">{{ icon(section_icons.get(sec_key, 'layers')) }} {{ sec_title }}</h3>
+      <div class="gt-section-desc">{{ sec_findings|length }} finding(s) in this area.</div>
+      {% for group_key, group in bundle.status_groups.items() %}
+        {% set group_findings = sec_findings|selectattr('status', 'in', group.statuses)|list %}
+        {% if group_findings %}
+        <div class="gt-finding-group">
+          <div class="gt-group-head">
+            <span class="gt-group-title">{{ group.title }} ({{ group_findings|length }})</span>
+            <span class="gt-group-sub">{{ group.subtitle }}</span>
+          </div>
+          {% for f in group_findings %}
+            {{ finding_card(f) }}
+          {% endfor %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endfor %}
+
+  {% if not bundle.findings %}
+    <div class="gt-empty">{{ icon('layers') }}<strong>No findings were recorded</strong>The collectors returned no observations for this investigation.</div>
+  {% endif %}
+
+  {# ------------------------------------------------------------ sources / notes / limits #}
+  <div class="gt-grid-2" style="margin-top: 28px;">
+    <div>
+      <div class="gt-section-head" style="margin-top: 0;">
+        <div>
+          <h2 class="gt-h2">Sources &amp; timestamps</h2>
+          <div class="gt-small gt-muted">Every distinct source used in this investigation, with collection count and latest timestamp.</div>
+        </div>
+      </div>
+      <div class="gt-table-wrap">
+        <table class="gt-table" style="min-width: 520px;">
+          <thead><tr><th>Source</th><th>Findings</th><th>Latest collection (UTC)</th></tr></thead>
+          <tbody>
+            {% for s in bundle.sources %}
+            <tr>
+              <td>{{ s.name }}{% if s.url %}<div class="gt-tiny"><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url|short(60) }}</a></div>{% endif %}</td>
+              <td>{{ s.finding_count }}</td>
+              <td class="gt-muted">{{ s.last_collected_at|dt }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="gt-section-head">
+        <div>
+          <h2 class="gt-h2">Correlation notes</h2>
+          <div class="gt-small gt-muted">How relationships were derived — and what they deliberately do not claim.</div>
+        </div>
+      </div>
+      <div class="gt-card gt-card-pad">
+        <ul class="gt-note-list">
+          {% for note in bundle.correlation_notes %}<li>{{ note }}</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div>
+      <div class="gt-section-head" style="margin-top: 0;">
+        <div>
+          <h2 class="gt-h2">Editorial notes</h2>
+          <div class="gt-small gt-muted">Limitations, collection gaps and the assessment methodology.</div>
+        </div>
+      </div>
+      <div class="gt-card gt-card-pad">
+        <div class="gt-h3 mb-2">Limitations</div>
+        <ul class="gt-note-list mb-3">
+          {% for item in bundle.limitations %}<li>{{ item }}</li>{% endfor %}
+        </ul>
+        <hr class="gt-divider">
+        <div class="gt-h3 mb-2">Methodology</div>
+        <p class="gt-small gt-muted mb-0">{{ a.methodology }}</p>
+        <div class="gt-tiny gt-dim mt-2">Footprint breadth ({{ a.footprint.entities }} graph entities, {{ a.footprint.relationships }} relationships) reflects public presence only and is never treated as maliciousness.</div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var invId = {{ inv.id|tojson }};
+  var status = {{ inv.status|tojson }};
+  var meta = {
+    sectionTitles: {{ bundle.section_titles|tojson }},
+    sectionOrder: ["profiles", "email", "dns", "registration", "web", "tls", "breach"],
+    groups: [
+      { title: "Confirmed findings", statuses: ["confirmed"], subtitle: "Observed directly in public sources with supporting evidence." },
+      { title: "Unavailable / not found", statuses: ["unavailable"], subtitle: "The source was checked and the item was not present." },
+      { title: "Inconclusive, not collected or failed", statuses: ["inconclusive", "informational", "not_configured", "error"], subtitle: "No definitive conclusion could be reached — information gaps, not negative findings." }
+    ]
+  };
+  var TONE = { confirmed: "success", unavailable: "slate", inconclusive: "amber", error: "red", not_configured: "violet", informational: "cyan" };
+  var LABELS = { confirmed: "Confirmed", unavailable: "Unavailable / not found", inconclusive: "Inconclusive", error: "Collector error", not_configured: "Not configured", informational: "Informational" };
+  function esc(v) {
+    return String(v === null || v === undefined ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+  }
+  function fmtDate(v) {
+    if (!v) return "—";
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return String(v);
+    return d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC").replace(/Z$/, " UTC");
+  }
+  function card(f) {
+    var tone = TONE[f.status] || "slate";
+    var h = '<article class="gt-finding tone-' + tone + '">';
+    h += '<div class="gt-finding-head"><h4 class="gt-finding-title">' + esc(f.title) + '</h4><div class="gt-finding-badges">';
+    h += '<span class="gt-badge tone-' + tone + '"><span class="dot"></span>' + esc(LABELS[f.status] || f.status) + '</span>';
+    if (f.confidence !== null && f.confidence !== undefined) {
+      h += '<span class="gt-badge tone-slate">' + esc(f.confidence_label || "") + ' · ' + esc(f.confidence) + '</span>';
+    }
+    h += '</div></div>';
+    h += '<p class="gt-finding-explain">' + esc(f.explanation) + '</p>';
+    if (f.evidence) h += '<pre class="gt-finding-evidence">' + esc(f.evidence) + '</pre>';
+    h += '<div class="gt-finding-foot"><span>Source: ' + esc(f.source) + '</span>';
+    if (f.source_url) h += '<span><a href="' + esc(f.source_url) + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(f.source_url) + '</a></span>';
+    h += '<span>Collected ' + esc(fmtDate(f.collected_at)) + '</span></div></article>';
+    return h;
+  }
+  function renderFindings(findings) {
+    var root = document.getElementById("live-findings");
+    if (!root) return;
+    if (!findings.length) {
+      root.innerHTML = '<div class="gt-card gt-card-pad"><div class="gt-loading-skeleton"></div><div class="gt-loading-skeleton" style="width: 72%;"></div></div>';
+      return;
+    }
+    var html = '<div class="gt-section-head"><div><h2 class="gt-h2">Findings so far</h2><div class="gt-small gt-muted">Live results — the full assessment, exposure indicators and graph are built once all collectors finish.</div></div></div>';
+    meta.sectionOrder.forEach(function (sec) {
+      var items = findings.filter(function (f) { return f.section === sec; });
+      if (!items.length) return;
+      html += '<div class="gt-section-block"><h3 class="gt-section-title">' + esc(meta.sectionTitles[sec] || sec) + '</h3>';
+      html += '<div class="gt-section-desc">' + items.length + ' finding(s) in this area.</div>';
+      meta.groups.forEach(function (g) {
+        var gi = items.filter(function (f) { return g.statuses.indexOf(f.status) !== -1; });
+        if (!gi.length) return;
+        html += '<div class="gt-finding-group"><div class="gt-group-head"><span class="gt-group-title">' + esc(g.title) + ' (' + gi.length + ')</span><span class="gt-group-sub">' + esc(g.subtitle) + '</span></div>';
+        gi.forEach(function (f) { html += card(f); });
+        html += '</div>';
+      });
+      html += '</div>';
+    });
+    root.innerHTML = html;
+  }
+
+  document.querySelectorAll(".js-rerun").forEach(function (btn) {
+    btn.addEventListener("click", async function () {
+      btn.disabled = true;
+      try {
+        var res = await fetch("/api/investigations/" + encodeURIComponent(btn.getAttribute("data-id")) + "/rerun", { method: "POST" });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) { GT.toast(data.error || "Could not re-run the investigation.", "danger"); btn.disabled = false; return; }
+        window.location.href = data.url || ("/investigations/" + data.id);
+      } catch (err) { GT.toast("Network error while re-running.", "danger"); btn.disabled = false; }
+    });
+  });
+
+  if (status !== "queued" && status !== "running") return;
+
+  var lastCount = {{ bundle.findings|length }};
+  var failures = 0;
+  var timer = null;
+
+  function setProgress(p) {
+    var fill = document.getElementById("progress-fill");
+    var pct = document.getElementById("progress-percent");
+    var counts = document.getElementById("progress-counts");
+    var stage = document.getElementById("progress-stage");
+    if (fill) fill.style.width = p.progress.percent + "%";
+    if (pct) pct.textContent = p.progress.percent;
+    if (counts) counts.textContent = p.progress.done + "/" + p.progress.total;
+    if (stage && p.progress.stage) stage.textContent = p.progress.stage;
+  }
+
+  async function poll() {
+    try {
+      var res = await fetch("/api/investigations/" + encodeURIComponent(invId) + "/progress", { cache: "no-store" });
+      if (!res.ok) throw new Error("progress request failed");
+      var p = await res.json();
+      failures = 0;
+      setProgress(p);
+      var liveCount = document.getElementById("live-count");
+      if (liveCount) liveCount.textContent = p.findings_count;
+      if (p.status === "completed") {
+        GT.toast("Investigation complete — loading assessment and graph.");
+        window.location.reload();
+        return;
+      }
+      if (p.status === "failed") {
+        window.location.reload();
+        return;
+      }
+      if (p.findings_count !== lastCount) {
+        lastCount = p.findings_count;
+        var bres = await fetch("/api/investigations/" + encodeURIComponent(invId), { cache: "no-store" });
+        if (bres.ok) {
+          var bundle = await bres.json();
+          renderFindings(bundle.findings || []);
+        }
+      }
+    } catch (err) {
+      failures += 1;
+      if (failures >= 8) {
+        var stage = document.getElementById("progress-stage");
+        if (stage) stage.textContent = "Connection to the GhostTrace server was lost. Refresh the page to check the investigation status.";
+        return;
+      }
+    }
+    timer = setTimeout(poll, 1500);
+  }
+  timer = setTimeout(poll, 900);
+})();
+</script>
+{% endblock %}

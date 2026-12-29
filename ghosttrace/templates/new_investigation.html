@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}New Investigation · GhostTrace{% endblock %}
+
+{% block content %}
+<div class="gt-eyebrow">New investigation</div>
+<h1 class="gt-h1">What should GhostTrace look into?</h1>
+<p class="gt-lead">
+  Choose a target type and enter the identifier. GhostTrace queries only legitimate public sources, records what each one actually returned,
+  and keeps “confirmed”, “not found” and “could not be determined” strictly separate.
+</p>
+
+<div class="gt-grid-2">
+  <div class="gt-card gt-card-pad">
+    <form id="investigation-form" novalidate autocomplete="off">
+      <div class="gt-type-tabs" role="tablist" aria-label="Investigation type">
+        <button type="button" class="gt-type-tab active" data-type="username" role="tab" aria-selected="true">
+          {{ icon('user') }}
+          <span><strong>Username</strong><span>Public profile checks across 11 platforms</span></span>
+        </button>
+        <button type="button" class="gt-type-tab" data-type="email" role="tab" aria-selected="false">
+          {{ icon('at') }}
+          <span><strong>Email address</strong><span>Syntax, provider, mail records, breach API</span></span>
+        </button>
+        <button type="button" class="gt-type-tab" data-type="domain" role="tab" aria-selected="false">
+          {{ icon('globe') }}
+          <span><strong>Domain</strong><span>DNS, DNSSEC, RDAP, homepage, TLS</span></span>
+        </button>
+      </div>
+
+      <input type="hidden" id="inv-type" name="type" value="username">
+
+      <label class="form-label" for="target-input" id="target-label">Username</label>
+      <div class="gt-input-row">
+        <input type="text" class="form-control" id="target-input" name="value" placeholder="e.g. torvalds"
+               maxlength="253" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="target-help" required>
+        <button type="submit" class="btn btn-gt-primary d-inline-flex align-items-center justify-content-center gap-2" id="submit-btn">
+          {{ icon('search') }} Investigate
+        </button>
+      </div>
+      <div class="form-text mt-2" id="target-help">Letters, digits, hyphens, underscores and dots are accepted for usernames — use the original case as it appears on profiles.</div>
+      <div class="form-text" id="target-examples">Examples: <button type="button" class="gt-example" data-example="torvalds">torvalds</button> · <button type="button" class="gt-example" data-example="simonw">simonw</button></div>
+
+      <div id="form-error" class="gt-alert danger mt-3" style="display:none;" role="alert">
+        {{ icon('alert') }}<div id="form-error-text"></div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2 mt-3 flex-wrap">
+        <button type="submit" class="btn btn-gt-primary d-inline-flex align-items-center gap-2 d-none d-sm-inline-flex" id="submit-btn-bottom">
+          {{ icon('sparkles') }} Run investigation
+        </button>
+        <span class="gt-small gt-dim">Collection starts immediately and results stream into the workspace as each collector finishes.</span>
+      </div>
+    </form>
+
+    <hr class="gt-divider">
+
+    <div id="type-info">
+      <div class="gt-info-block" data-for="username">
+        <div class="gt-h3 mb-2">What a username investigation collects</div>
+        <ul class="gt-info-list">
+          <li>{{ icon('check') }} Checks 11 platforms with public, automatable profile signals: GitHub, GitLab, Reddit, Hacker News, Keybase, Mastodon, Docker Hub, DEV, Codeberg, Telegram and YouTube.</li>
+          <li>{{ icon('check') }} Confirms a profile only from platform-specific signals (profile metadata, account IDs, named “not found” responses) — a generic HTTP 200 is never treated as proof.</li>
+          <li>{{ icon('check') }} Distinguishes confirmed, unavailable and inconclusive results, and suggests manual links for platforms that cannot be checked reliably.</li>
+          <li>{{ icon('check') }} Links a confirmed profile to the username only; it does not claim that accounts on different platforms belong to the same person.</li>
+        </ul>
+      </div>
+      <div class="gt-info-block" data-for="email" hidden>
+        <div class="gt-h3 mb-2">What an email investigation collects</div>
+        <ul class="gt-info-list">
+          <li>{{ icon('check') }} Validates syntax and identifies the domain, well-known consumer provider, or mail platform from public MX hostnames.</li>
+          <li>{{ icon('check') }} Retrieves public DNS mail-routing records (MX) and, for custom domains, public RDAP registration data.</li>
+          <li>{{ icon('check') }} Checks documented breach exposure only through an authorized breach API (HIBP or LeakCheck) when a key is configured; otherwise the result is reported as <em>not configured</em>.</li>
+          <li>{{ icon('check') }} Never attempts login, SMTP probing, password recovery or mailbox enumeration; leaked credential values are never stored or displayed.</li>
+        </ul>
+        <div class="gt-alert info mt-3">
+          {{ icon('info') }}
+          <div>{{ config_integrations.breach_api.label }}: {{ config_integrations.breach_api.detail }}</div>
+        </div>
+      </div>
+      <div class="gt-info-block" data-for="domain" hidden>
+        <div class="gt-h3 mb-2">What a domain investigation collects</div>
+        <ul class="gt-info-list">
+          <li>{{ icon('check') }} Public DNS: A, AAAA, NS, MX, TXT, SOA and CAA records, SPF and DMARC policies, and DNSSEC validation status.</li>
+          <li>{{ icon('check') }} Public registration data via RDAP — registrar, lifecycle dates, nameservers and registrant <em>organisation</em> only (individual names are never collected).</li>
+          <li>{{ icon('check') }} One public homepage request for title, description, generator and server metadata.</li>
+          <li>{{ icon('check') }} TLS certificate on port 443: issuer, validity, trust validation and Subject Alternative Names.</li>
+          <li>{{ icon('check') }} Every outbound request is restricted to the public internet (domain validation, public-IP resolution, ports 80/443) to prevent SSRF.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="gt-card gt-card-pad mb-3">
+      <div class="gt-h3 mb-2">What happens next</div>
+      <ol class="gt-info-list" style="list-style:none; counter-reset: step;">
+        <li>{{ icon('search') }} <span>Collectors run in parallel. Each finding is saved the moment its collector finishes, so the workspace fills in progressively.</span></li>
+        <li>{{ icon('graph') }} <span>Findings are correlated into a typed entity/relationship graph. Every edge traces back to supporting findings and is marked direct or inferred.</span></li>
+        <li>{{ icon('activity') }} <span>Evidence confidence, information completeness and exposure indicators are assessed separately — never collapsed into a risk score.</span></li>
+        <li>{{ icon('report') }} <span>A self-contained interactive graph, a JSON report and a formatted PDF report are generated and kept with the investigation.</span></li>
+      </ol>
+    </div>
+
+    <div class="gt-card gt-card-pad mb-3">
+      <div class="gt-h3 mb-2">Responsible use</div>
+      <div class="gt-small gt-muted" style="line-height: 1.65;">
+        GhostTrace is intended for authorized research and self-assessment using publicly available information.
+        It does not access private accounts, bypass authentication, guess credentials, enumerate password recovery or scan systems.
+        Treat results as leads with stated confidence — not as proof of identity, intent or wrongdoing.
+      </div>
+    </div>
+
+    <div class="gt-card gt-card-pad">
+      <div class="gt-h3 mb-2">Optional API keys</div>
+      <div class="gt-small gt-muted mb-2">GhostTrace runs fully without any keys. Optional keys enable extra sources or higher rate limits and are read only from environment variables:</div>
+      <dl class="gt-kv mb-0">
+        <dt><code>HIBP_API_KEY</code></dt><dd>Have I Been Pwned breach checks for email addresses</dd>
+        <dt><code>LEAKCHECK_API_KEY</code></dt><dd>LeakCheck breach checks (alternative to HIBP)</dd>
+        <dt><code>GITHUB_TOKEN</code></dt><dd>Higher GitHub public API rate limit</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var TYPES = {
+    username: {
+      label: "Username", placeholder: "e.g. torvalds",
+      help: "Letters, digits, hyphens, underscores and dots are accepted for usernames — use the original case as it appears on profiles.",
+      examples: ["torvalds", "simonw"]
+    },
+    email: {
+      label: "Email address", placeholder: "e.g. name@example.com",
+      help: "A syntactically valid address such as name@example.com. GhostTrace never emails, logs in to or probes the mailbox.",
+      examples: ["name@example.com", "researcher@proton.me"]
+    },
+    domain: {
+      label: "Domain", placeholder: "e.g. example.com",
+      help: "A registrable domain or subdomain without scheme or path (e.g. example.com). IP addresses, localhost and private hostnames are rejected.",
+      examples: ["example.com", "github.com"]
+    }
+  };
+  var currentType = "username";
+  var typeInput = document.getElementById("inv-type");
+  var targetInput = document.getElementById("target-input");
+  var targetLabel = document.getElementById("target-label");
+  var help = document.getElementById("target-help");
+  var examples = document.getElementById("target-examples");
+  var errorBox = document.getElementById("form-error");
+  var errorText = document.getElementById("form-error-text");
+  var submitBtn = document.getElementById("submit-btn");
+  var submitBtnBottom = document.getElementById("submit-btn-bottom");
+
+  function showError(msg) {
+    errorText.textContent = msg;
+    errorBox.style.display = "flex";
+  }
+  function clearError() { errorBox.style.display = "none"; }
+
+  function setType(type) {
+    if (!TYPES[type]) return;
+    currentType = type;
+    typeInput.value = type;
+    document.querySelectorAll(".gt-type-tab").forEach(function (tab) {
+      var on = tab.getAttribute("data-type") === type;
+      tab.classList.toggle("active", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".gt-info-block").forEach(function (block) {
+      block.hidden = block.getAttribute("data-for") !== type;
+    });
+    var info = TYPES[type];
+    targetLabel.textContent = info.label;
+    targetInput.placeholder = info.placeholder;
+    help.textContent = info.help;
+    examples.innerHTML = "Examples: " + info.examples.map(function (ex) {
+      return '<button type="button" class="gt-example" data-example="' + ex.replace(/"/g, "&quot;") + '">' + ex.replace(/</g, "&lt;") + "</button>";
+    }).join(" · ");
+    bindExamples();
+    clearError();
+  }
+  function bindExamples() {
+    document.querySelectorAll(".gt-example").forEach(function (btn) {
+      btn.onclick = function () { targetInput.value = btn.getAttribute("data-example"); targetInput.focus(); };
+    });
+  }
+  document.querySelectorAll(".gt-type-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () { setType(tab.getAttribute("data-type")); });
+  });
+  bindExamples();
+
+  async function submit(evt) {
+    if (evt) evt.preventDefault();
+    clearError();
+    var value = targetInput.value.trim();
+    if (!value) { showError("Enter a " + TYPES[currentType].label.toLowerCase() + " to investigate."); targetInput.focus(); return; }
+    submitBtn.disabled = true; submitBtnBottom.disabled = true;
+    var original = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Validating…';
+    try {
+      var check = await fetch("/api/validate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: currentType, value: value })
+      });
+      var checkData = await check.json();
+      if (!check.ok || !checkData.valid) {
+        showError(checkData.error || "That value does not look valid for this investigation type.");
+        return;
+      }
+      var res = await fetch("/api/investigations", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: currentType, value: value })
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        showError(data.error || "The investigation could not be started.");
+        return;
+      }
+      window.location.href = data.url || ("/investigations/" + data.id);
+    } catch (err) {
+      showError("Could not reach the GhostTrace server. Check that the application is running and try again.");
+    } finally {
+      submitBtn.disabled = false; submitBtnBottom.disabled = false;
+      submitBtn.innerHTML = original;
+    }
+  }
+  document.getElementById("investigation-form").addEventListener("submit", submit);
+  targetInput.addEventListener("input", clearError);
+})();
+</script>
+{% endblock %}

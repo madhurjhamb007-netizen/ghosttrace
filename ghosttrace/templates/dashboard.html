@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Overview · GhostTrace{% endblock %}
+
+{% block content %}
+<section class="gt-hero">
+  <div class="gt-eyebrow">Digital footprint intelligence</div>
+  <h1 class="gt-hero-title">See the public footprint.<br><span class="grad">Understand the evidence.</span></h1>
+  <p>
+    GhostTrace maps publicly available information about a username, email address or domain — then separates
+    what is <strong>confirmed</strong> from what is <strong>unavailable</strong> or <strong>inconclusive</strong>.
+    Every finding carries its source, evidence, confidence and timestamp. No risk percentages, no guesswork, no intrusive collection.
+  </p>
+  <div class="gt-hero-actions">
+    <a href="{{ url_for('views.investigate') }}" class="btn btn-gt-primary d-inline-flex align-items-center gap-2">
+      {{ icon('search') }} Start a new investigation
+    </a>
+    <a href="{{ url_for('views.history') }}" class="btn btn-gt-ghost d-inline-flex align-items-center gap-2">
+      {{ icon('history') }} View history
+    </a>
+    <a href="{{ url_for('views.graph_page') }}" class="btn btn-gt-ghost d-inline-flex align-items-center gap-2">
+      {{ icon('graph') }} Open graph
+    </a>
+  </div>
+  <div class="gt-hero-meta">
+    <span class="item">{{ icon('shield') }} Legitimate public sources only</span>
+    <span class="item">{{ icon('lock') }} No auth bypass or private data</span>
+    <span class="item">{{ icon('layers') }} Evidence-linked entity graph</span>
+    <span class="item">{{ icon('report') }} JSON &amp; PDF reports</span>
+  </div>
+</section>
+
+<div class="gt-stat-grid">
+  <div class="gt-stat" style="--accent: var(--gt-cyan);">
+    <div class="label">{{ icon('activity') }} Live investigations</div>
+    <div class="value">{{ stats.total_investigations }}</div>
+    <div class="sub">{{ stats.completed }} completed · {{ stats.active }} running · {{ stats.failed }} failed</div>
+  </div>
+  <div class="gt-stat" style="--accent: var(--gt-green);">
+    <div class="label">{{ icon('user') }} Confirmed public profiles</div>
+    <div class="value">{{ stats.confirmed_profiles }}</div>
+    <div class="sub">across {{ stats.by_type.username }} username investigation{{ '' if stats.by_type.username == 1 else 's' }}</div>
+  </div>
+  <div class="gt-stat" style="--accent: var(--gt-violet);">
+    <div class="label">{{ icon('globe') }} Domains analyzed</div>
+    <div class="value">{{ stats.domains_analyzed }}</div>
+    <div class="sub">{{ stats.by_type.domain }} domain investigation{{ '' if stats.by_type.domain == 1 else 's' }} completed</div>
+  </div>
+  <div class="gt-stat" style="--accent: var(--gt-amber);">
+    <div class="label">{{ icon('alert') }} Exposure indicators</div>
+    <div class="value">{{ stats.exposure_indicators }}</div>
+    <div class="sub">
+      {% if stats.exposure_indicators %}
+        {{ stats.exposure_counts.high }} high · {{ stats.exposure_counts.medium }} medium · {{ stats.exposure_counts.low }} low · {{ stats.exposure_counts.info }} info
+      {% else %}
+        Discrete observations — never a risk score
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="gt-grid-2" style="margin-top: 20px;">
+  <div>
+    <div class="gt-section-head">
+      <div>
+        <h2 class="gt-h2">Recent investigations</h2>
+        <div class="gt-small gt-muted">Live runs are shown here. Synthetic sample data is always badged and never counted in statistics.</div>
+      </div>
+      <a href="{{ url_for('views.history') }}" class="btn btn-gt-ghost btn-gt-sm">All history {{ icon('arrow-right', 'gt-icon-14') }}</a>
+    </div>
+
+    {% if recent %}
+    <div class="gt-table-wrap">
+      <table class="gt-table">
+        <thead>
+          <tr>
+            <th>Target</th>
+            <th>Type</th>
+            <th>Status</th>
+            <th>Evidence</th>
+            <th>Exposure</th>
+            <th>Created</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in recent %}
+          <tr>
+            <td>
+              <a class="target" href="{{ url_for('views.investigation_page', inv_id=item.id) }}">{{ item.display_target|short(38) }}</a>
+              {% if item.is_sample %}<span class="gt-badge sample ms-1" title="Synthetic demonstration data — not live intelligence">Sample</span>{% endif %}
+            </td>
+            <td><span class="gt-muted">{{ item.type|type_label }}</span></td>
+            <td>
+              {% if item.status == 'completed' %}
+                <span class="gt-badge tone-success"><span class="dot"></span>Completed</span>
+              {% elif item.status == 'failed' %}
+                <span class="gt-badge tone-red"><span class="dot"></span>Failed</span>
+              {% elif item.status == 'running' %}
+                <span class="gt-badge tone-cyan"><span class="dot"></span>Running</span>
+              {% else %}
+                <span class="gt-badge tone-slate"><span class="dot"></span>Queued</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if item.evidence_confidence is not none %}
+                <span class="gt-muted">{{ item.evidence_label }} · {{ item.evidence_confidence }}</span>
+              {% elif item.status == 'running' or item.status == 'queued' %}
+                <span class="gt-dim">{{ item.progress.percent }}%</span>
+              {% else %}
+                <span class="gt-dim">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if item.exposure_total is not none and item.status == 'completed' %}
+                {{ item.exposure_total }}
+                {% if item.exposure_counts and item.exposure_counts.high %}<span class="gt-badge tone-red ms-1">{{ item.exposure_counts.high }} high</span>{% endif %}
+              {% else %}
+                <span class="gt-dim">—</span>
+              {% endif %}
+            </td>
+            <td class="gt-muted" title="{{ item.created_at|dt('%Y-%m-%d %H:%M:%S UTC') }}">{{ item.created_at|timeago }}</td>
+            <td>
+              <div class="actions">
+                <a href="{{ url_for('views.investigation_page', inv_id=item.id) }}" class="btn btn-gt-ghost btn-gt-sm">Open</a>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="gt-empty">
+      {{ icon('search') }}
+      <strong>No investigations yet</strong>
+      Start with a username, email address or domain. Findings appear progressively while collectors run, and every result is evidence-linked.
+      <div class="mt-3">
+        <a href="{{ url_for('views.investigate') }}" class="btn btn-gt-primary btn-gt-sm">Start your first investigation</a>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if stats.sample_count %}
+    <div class="gt-alert sample mt-3">
+      {{ icon('info') }}
+      <div>
+        <strong>{{ stats.sample_count }} synthetic sample investigation{{ '' if stats.sample_count == 1 else 's' }} available.</strong>
+        These use reserved <code>.example</code> identifiers and fictional sources to demonstrate the workflow, graph and reports.
+        They are clearly labelled <em>Sample</em> everywhere and excluded from the statistics above.
+        Remove them with <code>python -m ghosttrace.cli clear-sample</code>.
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="gt-section-head">
+      <div>
+        <h2 class="gt-h2">How GhostTrace reads evidence</h2>
+        <div class="gt-small gt-muted">Three separate measures — never combined into a “risk %”.</div>
+      </div>
+    </div>
+    <div class="gt-card gt-card-pad">
+      <div class="d-flex gap-3 mb-3">
+        <span class="gt-badge tone-cyan" style="height: fit-content;">01</span>
+        <div>
+          <div class="gt-h3">Evidence confidence</div>
+          <div class="gt-small gt-muted">How strongly the collected evidence supports each observation. A weighted mean of per-finding confidence, shown with the findings it is based on.</div>
+        </div>
+      </div>
+      <div class="d-flex gap-3 mb-3">
+        <span class="gt-badge tone-violet" style="height: fit-content;">02</span>
+        <div>
+          <div class="gt-h3">Information completeness</div>
+          <div class="gt-small gt-muted">How many planned collectors returned a usable observation. Blocked, failed or unconfigured sources lower completeness — they never mean “nothing found”.</div>
+        </div>
+      </div>
+      <div class="d-flex gap-3">
+        <span class="gt-badge tone-amber" style="height: fit-content;">03</span>
+        <div>
+          <div class="gt-h3">Potential exposure indicators</div>
+          <div class="gt-small gt-muted">Discrete, evidence-backed observations such as breach records or missing email-authentication records. Footprint size is informational and never treated as maliciousness.</div>
+        </div>
+      </div>
+      <hr class="gt-divider">
+      <div class="gt-small gt-muted">
+       {% if stats.avg_evidence_confidence is not none %}
+          Average evidence confidence across live completed runs: <strong style="color:#e6eefb;">{{ stats.avg_evidence_confidence }}/100</strong>.
+        {% else %}
+          Complete a live investigation to see aggregate evidence quality here.
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="gt-section-head">
+      <div>
+        <h2 class="gt-h2">Optional integrations</h2>
+        <div class="gt-small gt-muted">Keys are read only from environment variables and are never displayed.</div>
+      </div>
+    </div>
+    <div class="gt-card gt-card-pad">
+      <div class="gt-integration-row">
+        <div class="gt-integration {{ 'on' if config_integrations.breach_api.configured else 'off' }}">
+          <span class="dot"></span>
+          <div>
+            <strong>Breach intelligence · {{ config_integrations.breach_api.label }}</strong>
+            <span>{{ config_integrations.breach_api.detail }}</span>
+          </div>
+        </div>
+        <div class="gt-integration {{ 'on' if config_integrations.github_token.configured else 'off' }}">
+          <span class="dot"></span>
+          <div>
+            <strong>GitHub token</strong>
+            <span>{{ config_integrations.github_token.detail }}</span>
+          </div>
+        </div>
+        <div class="gt-integration on">
+          <span class="dot"></span>
+          <div>
+            <strong>DNS &amp; DNSSEC</strong>
+            <span>{{ config_integrations.dns.detail }}</span>
+          </div>
+        </div>
+        <div class="gt-integration {{ 'on' if config_integrations.web_probe.configured else 'off' }}">
+          <span class="dot"></span>
+          <div>
+            <strong>Homepage probe</strong>
+            <span>{{ config_integrations.web_probe.detail }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="gt-small gt-dim mt-3">
+        Without a breach API key, email investigations report breach exposure as <em>not configured</em> — an information gap, never a clean result.
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

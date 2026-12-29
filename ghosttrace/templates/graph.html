@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Intelligence Graph · GhostTrace{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
+  <div>
+    <div class="gt-eyebrow">Intelligence graph</div>
+    <h1 class="gt-h1 mb-1">Entities, evidence and relationships</h1>
+    <p class="gt-lead mb-0">
+      Click any node to open its evidence panel: attributes, confidence, supporting findings and every attached relationship.
+      Dashed edges are <strong>inferred</strong> from provider/certificate reference tables and are not claims of ownership.
+    </p>
+  </div>
+</div>
+
+{% if items %}
+<form class="gt-card gt-filter-bar" method="get" action="{{ url_for('views.graph_page') }}">
+  <div class="f-item grow">
+    <label for="investigation">Completed investigation</label>
+    <select class="form-select" id="investigation" name="investigation" onchange="this.form.submit()">
+      {% for item in items %}
+      <option value="{{ item.id }}" {{ 'selected' if selected and selected.id == item.id else '' }}>
+        {{ item.type|type_label }} · {{ item.display_target|short(52) }}{{ '  [SAMPLE]' if item.is_sample else '' }} · {{ item.completed_at|dt('%Y-%m-%d %H:%M') }}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="f-actions">
+    <button type="submit" class="btn btn-gt-primary btn-gt-sm">Load graph</button>
+  </div>
+</form>
+{% endif %}
+
+{% if selected %}
+<div class="gt-graph-layout">
+  <aside>
+    <div class="gt-card gt-card-pad mb-3">
+      <div class="gt-small gt-muted mb-1">{{ selected.type|type_label }} investigation</div>
+      <div class="gt-h3 mb-2" style="word-break: break-word;">{{ selected.display_target }}</div>
+      <div class="d-flex gap-2 flex-wrap mb-3">
+        {% if selected.is_sample %}<span class="gt-badge sample">Sample data · not live</span>{% endif %}
+        <span class="gt-badge tone-success"><span class="dot"></span>Completed</span>
+      </div>
+      <dl class="gt-kv mb-0">
+        <dt>Nodes</dt><dd id="g-nodes">—</dd>
+        <dt>Relationships</dt><dd id="g-edges">—</dd>
+        <dt>Inferred edges</dt><dd id="g-inferred">—</dd>
+        <dt>Completed</dt><dd>{{ selected.completed_at|dt }}</dd>
+      </dl>
+      <hr class="gt-divider">
+      <div class="d-grid gap-2">
+        <a href="{{ url_for('api.graph_html', inv_id=selected.id) }}" target="_blank" rel="noopener" class="btn btn-gt-primary btn-gt-sm d-inline-flex align-items-center justify-content-center gap-2">{{ icon('external', 'gt-icon-14') }} Open full screen</a>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('views.investigation_page', inv_id=selected.id) }}" class="btn btn-gt-ghost btn-gt-sm flex-fill">Findings</a>
+          <a href="{{ url_for('views.report_preview', inv_id=selected.id) }}" class="btn btn-gt-ghost btn-gt-sm flex-fill">Report</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="gt-card gt-card-pad mb-3">
+      <div class="gt-h3 mb-2">Node legend</div>
+      <div class="gt-legend mb-0">
+        <span class="item"><span class="swatch" style="background:#22d3ee;"></span>Username</span>
+        <span class="item"><span class="swatch" style="background:#a78bfa;"></span>Email</span>
+        <span class="item"><span class="swatch" style="background:#60a5fa;"></span>Domain</span>
+        <span class="item"><span class="swatch" style="background:#34d399;"></span>Public profile</span>
+        <span class="item"><span class="swatch" style="background:#fbbf24;"></span>Organization</span>
+        <span class="item"><span class="swatch" style="background:#38bdf8;"></span>IP address</span>
+        <span class="item"><span class="swatch" style="background:#818cf8;"></span>Nameserver / mail server</span>
+        <span class="item"><span class="swatch" style="background:#94a3b8;"></span>DNS record</span>
+        <span class="item"><span class="swatch" style="background:#f472b6;"></span>Registrar</span>
+        <span class="item"><span class="swatch" style="background:#f97316;"></span>Certificate</span>
+        <span class="item"><span class="swatch" style="background:#f87171;"></span>Breach</span>
+      </div>
+      <hr class="gt-divider">
+      <div class="gt-legend">
+        <span class="item"><span style="display:inline-block;width:22px;border-top:2px solid #3b5073;"></span>Direct evidence</span>
+        <span class="item"><span class="line"></span>Inferred (reference table / SAN overlap)</span>
+      </div>
+    </div>
+
+    <div class="gt-card gt-card-pad">
+      <div class="gt-h3 mb-2">Reading the graph</div>
+      <div class="gt-small gt-muted" style="line-height:1.6;">
+        Derived entities (for example a mail provider organisation) group technical observations for readability.
+        They are connected back to findings in the evidence panel. Shared hosting, nameservers, certificate SANs or matching usernames do not establish
+        that accounts or infrastructure are controlled by the same person.
+      </div>
+    </div>
+  </aside>
+
+  <div>
+    <div class="gt-graph-frame-wrap">
+      <iframe id="graph-frame" src="{{ url_for('api.graph_html', inv_id=selected.id) }}" title="Intelligence graph for {{ selected.display_target }}" loading="eager"></iframe>
+    </div>
+    <div class="gt-tiny gt-dim mt-2">
+      The graph is a self-contained HTML document rendered with PyVis (vis-network inlined — no external CDN). It refreshes automatically after a re-run and can be opened standalone.
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="gt-empty" style="margin-top: 18px;">
+  {{ icon('graph') }}
+  <strong>No completed investigations to graph yet</strong>
+  Run an investigation to completion and its entity/relationship graph will appear here.
+  <div class="mt-3"><a href="{{ url_for('views.investigate') }}" class="btn btn-gt-primary btn-gt-sm">Start an investigation</a></div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if selected %}
+<script>
+(function () {
+  fetch("/api/investigations/" + encodeURIComponent({{ selected.id|tojson }}) + "/graph", { cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (!data || !data.stats) return;
+      document.getElementById("g-nodes").textContent = data.stats.nodes;
+      document.getElementById("g-edges").textContent = data.stats.edges;
+      document.getElementById("g-inferred").textContent = data.stats.inferred_edges;
+    })
+    .catch(function () { /* stats are optional */ });
+})();
+</script>
+{% endif %}
+{% endblock %}
